@@ -1,0 +1,55 @@
+# Project Context: Hybrid On-Premise Business Software (Wi-Fi-Only Client Deployment)
+
+## 1. Deployment Model & Architecture
+- **Deployment Model:** Hybrid On-Premise — the primary application and database run locally on a dedicated client-side server (for fast, offline-safe operations inside the building), paired with an outbound encrypted remote access tunnel and automated encrypted off-site cloud backups.
+- **Application Architecture:** Single modular monolith packaged and deployed via Docker Compose (`docker-compose.yml`). Avoid microservices.
+- **Development Environment:** Built and tested locally on a Windows laptop using Docker Desktop (WSL 2 backend), then deployed to the client's Ubuntu Server LTS Mini-PC by swapping environment variables (`.env`) and running `docker compose up -d --build` with `restart: unless-stopped`.
+
+## 2. Finalized Application Stack
+- **Frontend & Backend:** Next.js 16 LTS (App Router, Server Actions / Route Handlers, `output: "standalone"` in `next.config.ts`) + TypeScript on Node.js 26 LTS.
+- **UI & Styling:** Tailwind CSS + shadcn/ui (lightweight, responsive across desktop/tablet/mobile browsers).
+- **Database:** PostgreSQL 18 (or 17 LTS) running in a Docker container with a persistent mounted volume.
+- **ORM & Migrations:** Drizzle ORM or Prisma with versioned schema migrations executed automatically on container startup.
+- **Authentication & RBAC:** Local-first authentication (Auth.js or session-based auth with bcrypt/argon2 and HTTP-only cookies) stored directly in PostgreSQL so logins work even when the office internet is completely down. No dependency on cloud OAuth providers.
+- **Monitoring:** Lightweight `/api/health` endpoint for basic uptime checks.
+
+## 3. Infrastructure & Hybrid Sidecars (Docker Compose)
+- **Reverse Proxy:** Caddy (or Nginx) listening on `0.0.0.0:80` / `443` to serve local LAN traffic and route requests to the Next.js container.
+- **Remote Access:** `cloudflared` (Cloudflare Tunnel, image pinned to `cloudflare/cloudflared:2026.10.3` or newer) connecting outbound over HTTPS to a custom subdomain—no router port forwarding or static public IP required. (Optional alternative for strict private device-only access: Tailscale sidecar.)
+- **Automated 3-2-1 Backups:** Lightweight nightly cron/backup sidecar running `pg_dump`:
+  1. Keeps 7–14 days of compressed local snapshots on the Mini-PC (and external USB drive if provided).
+  2. Uploads an encrypted off-site copy to Cloudflare R2 (free tier: 10 GB storage, free egress) whenever internet is available.
+- **Secrets Management:** Store database passwords, JWT secrets, tunnel tokens, and R2 keys in an external `.env` file outside container images.
+
+## 4. Client-Side Hardware & Power Requirements
+- **Dedicated Server Box:** Mini-PC (quad-core CPU, 8–16 GB RAM, 256–512 GB NVMe/SATA SSD) with built-in dual-band Wi-Fi (2.4 GHz / 5 GHz).
+- **Power Protection:** 600VA–1kVA line-interactive UPS to prevent database corruption during power cuts, with BIOS/UEFI set to auto-power-on after power restoration.
+- **Local Backup Drive (Optional):** 500 GB–1 TB external USB SSD/HDD.
+- **Client Staff Devices:** Any existing PC, laptop, tablet, or smartphone with a modern web browser.
+- **Physical Placement:** Cool, dust-free spot near the Wi-Fi router with strong signal strength, away from public foot traffic.
+
+## 5. Wi-Fi-Only Networking Requirements & Safeguards
+- **Disable Wi-Fi Power Saving:** On Ubuntu Server, set `wifi.powersave = 2` in NetworkManager (or `802-11-wireless.powersave 2` via `nmcli`) so the Wi-Fi card never sleeps or drops connections.
+- **Lock Local IP:** Create a DHCP reservation on the client's Wi-Fi router tied to the Mini-PC's Wi-Fi MAC address (e.g., `192.168.1.50`), or configure a static IPv4 via Netplan as a fallback.
+- **Wi-Fi Band Selection:** Use 5 GHz when close to the router; 2.4 GHz if walls interfere.
+- **AP / Client Isolation:** Confirm AP/Client Isolation is disabled on the client's router or hotspot so staff devices can communicate with the Mini-PC over local Wi-Fi.
+- **Recovery Info:** Maintain a handover sheet with Wi-Fi SSID/password, router admin credentials, local IP, remote HTTPS URL, POC contact, and support escalation details.
+
+## 6. Commercial & Operational Terms
+- **Typical Client Costs (India Market Approx.):**
+  - Hardware (one-time): ~₹9,000–₹25,000 (refurbished Mini-PC) or ~₹35,000–₹45,000+ (new) + ~₹2,500–₹6,000 (UPS) + optional ~₹3,500–₹6,000 (external backup drive).
+  - Setup Fee (one-time): Software license/build fee + installation, data migration, and staff training.
+  - Recurring: ~₹100–₹300/month electricity; ~₹800–₹1,500/year for custom domain (if needed); ₹0 for Cloudflare Tunnel and light R2 backups (free tiers).
+  - Annual Maintenance Contract (AMC): Typically 15%–25% of software value per year for updates, security patches, backup verification, and remote troubleshooting.
+- **Operational Prerequisites:** Temporary router admin access during setup, one designated on-site Point of Contact (POC), and written agreement on backup data ownership and encryption key custody.
+
+## 7. On-Site Go-Live Checklist
+1. Connect Mini-PC to UPS and confirm auto-start on power recovery in BIOS.
+2. Connect to client Wi-Fi, verify `wifi.powersave = 2`, confirm AP Isolation is off, and lock the local IP via DHCP reservation.
+3. Verify LAN access from a staff device on the same Wi-Fi (including testing with broadband disconnected to confirm offline operation).
+4. Verify remote access from mobile data outside the Wi-Fi via the Cloudflare Tunnel HTTPS URL.
+5. Run a manual `pg_dump` backup and verify it writes both locally and to off-site cloud storage (and test restoring locally beforehand).
+6. Deliver the 1-page recovery and handover sheet to the client's POC.
+
+
+I am planning to keep the base architecture strong and structured. So that from scratch to future releases of this client  application go smooth arcoss several releases and updates. Main thing for Each Release there should be fixed set of procedures to follow for development, deployment and go live checklist.
